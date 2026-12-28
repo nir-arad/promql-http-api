@@ -87,6 +87,8 @@ The `PromqlHttpApi` object takes an optional `headers` parameter. This parameter
 api = PromqlHttpApi('http://localhost:9090', headers={'Authorization': 'token 0123456789ABCDEF'})
 ```
 
+Header values are never included in the library's log messages or exception text; only header names are logged.
+
 ### Working with schemas
 
 The `to_dataframe()` method takes an optional `schema` parameter. The schema is a dictionary that controls several elements of the query. A schema may include the following element keys: `columns`, `dtype`, and `timezone`.

@@ -17,6 +17,7 @@
 import requests
 from requests.exceptions import ConnectTimeout
 import logging
+from urllib.parse import urlsplit, urlunsplit
 from .http_config import http_retries, http_backoff
 
 
@@ -51,9 +52,13 @@ class ApiResponse:
 
         retries = self.retries
         timeout = self.timeout
+        # Header values and URL userinfo may carry credentials, so only the
+        # redacted URL and header names are ever logged or raised.
+        safe_url = self._redacted_url()
+        header_names = list(self.headers.keys())
         while retries > 0:
             try:
-                self.logger.debug(f'HTTP GET url: {self.url}; headers: {self.headers}, timeout: {timeout}')
+                self.logger.debug(f'HTTP GET url: {safe_url}; header names: {header_names}, timeout: {timeout}')
                 self.response = ApiResponse.session.get(self.url, headers=self.headers, timeout=timeout)
                 break
             except ConnectTimeout:
@@ -63,7 +68,22 @@ class ApiResponse:
             except Exception as e:
                 raise e
         if retries == 0:
-            raise ConnectTimeout(f"HTTP GET request failed. URL: {self.url}; headers: {self.headers}")
+            raise ConnectTimeout(f"HTTP GET request failed after {self.retries} retries. URL: {safe_url}")
+
+    def _redacted_url(self) -> str:
+        '''
+        Get the request URL with any userinfo (user:password@) removed
+
+        Parameters:
+            None
+        Returns:
+            str: The URL safe to include in logs and exception messages
+        '''
+        parts = urlsplit(self.url)
+        if '@' not in parts.netloc:
+            return self.url
+        host = parts.netloc.rsplit('@', 1)[1]
+        return urlunsplit(parts._replace(netloc=f'***@{host}'))
 
     def http_response_ok(self):
         '''

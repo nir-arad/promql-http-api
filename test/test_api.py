@@ -1,7 +1,12 @@
+import logging
 import pytest
 import promql_http_api
 import datetime
+from requests.exceptions import ConnectTimeout
 from promql_http_api import PromqlHttpApi
+from promql_http_api.api_response import ApiResponse
+
+PLACEHOLDER_SECRET = 'placeholder-credential'
 
 
 @pytest.fixture
@@ -83,3 +88,37 @@ def test_runtimeinfo(dut):
 def test_buildinfo(dut):
     result = dut.buildinfo()
     assert isinstance(result, promql_http_api.BuildInfo)
+
+
+@pytest.fixture
+def connect_timeout(monkeypatch):
+    def get(*args, **kwargs):
+        raise ConnectTimeout('connect timed out')
+    monkeypatch.setattr(ApiResponse.session, 'get', get)
+
+
+def test_connect_timeout_omits_header_values(connect_timeout, caplog):
+    caplog.set_level(logging.DEBUG)
+    api = PromqlHttpApi('http://localhost:9090', headers={'Authorization': 'Bearer ' + PLACEHOLDER_SECRET})
+    query = api.query('up', datetime.datetime.now(datetime.timezone.utc))
+
+    with pytest.raises(ConnectTimeout) as caught:
+        query(retries=2, timeout=0.1, backoff=2)
+
+    assert PLACEHOLDER_SECRET not in str(caught.value)
+    assert 'http://localhost:9090/api/v1/query' in str(caught.value)
+    assert PLACEHOLDER_SECRET not in caplog.text
+    assert 'Authorization' in caplog.text
+
+
+def test_connect_timeout_omits_url_userinfo(connect_timeout, caplog):
+    caplog.set_level(logging.DEBUG)
+    api = PromqlHttpApi(f'http://user:{PLACEHOLDER_SECRET}@localhost:9090')
+    query = api.query('up', datetime.datetime.now(datetime.timezone.utc))
+
+    with pytest.raises(ConnectTimeout) as caught:
+        query(retries=1, timeout=0.1, backoff=2)
+
+    assert PLACEHOLDER_SECRET not in str(caught.value)
+    assert 'localhost:9090' in str(caught.value)
+    assert all(PLACEHOLDER_SECRET not in r.getMessage() for r in caplog.records if r.name == 'ApiResponse')
